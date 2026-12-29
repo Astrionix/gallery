@@ -1,33 +1,14 @@
 import React, { useState } from 'react';
-import {
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Images,
-  Loader2,
-  Server,
-  WifiOff,
-} from 'lucide-react';
+import { CheckCircle2, Images, Loader2, WifiOff } from 'lucide-react';
 import { useApp } from '../lib/store';
+import { DEMO_PASSWORD, DEMO_USERNAME } from '../lib/demoData';
 
 export const LoginView: React.FC = () => {
-  const { config, status, updateConfig, verifyConnection, signIn } = useApp();
+  const { status, signIn } = useApp();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [serverUrl, setServerUrl] = useState(config.baseUrl);
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<'ok' | 'fail' | null>(null);
   const [error, setError] = useState('');
-
-  const handleTest = async () => {
-    setTesting(true);
-    setTestResult(null);
-    const ok = await verifyConnection(serverUrl);
-    setTestResult(ok ? 'ok' : 'fail');
-    setTesting(false);
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,7 +19,7 @@ export const LoginView: React.FC = () => {
     }
     setSubmitting(true);
     try {
-      await signIn(username.trim(), password, serverUrl);
+      await signIn(username.trim(), password);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
     } finally {
@@ -66,7 +47,7 @@ export const LoginView: React.FC = () => {
         {/* Card */}
         <div className="classic-surface rounded-3xl p-7">
           <div className="mb-5 flex items-center justify-between text-xs">
-            <span className="text-slate-400">Server status</span>
+            <span className="text-slate-400">Status</span>
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium ${
                 status === 'connected'
@@ -87,7 +68,7 @@ export const LoginView: React.FC = () => {
                 ? 'Online'
                 : status === 'checking'
                   ? 'Checking...'
-                  : 'Unreachable'}
+                  : 'Offline'}
             </span>
           </div>
 
@@ -99,7 +80,7 @@ export const LoginView: React.FC = () => {
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="admin"
+                placeholder="Username"
                 className="w-full rounded-xl bg-[#0B1120] border border-slate-700/80 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
               />
             </div>
@@ -116,79 +97,6 @@ export const LoginView: React.FC = () => {
               />
             </div>
 
-            {/* Collapsible Server Config */}
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setShowAdvanced((v) => !v)}
-                className="flex w-full items-center justify-between rounded-lg px-1 py-1 text-xs font-medium text-slate-400 hover:text-amber-400 transition-colors"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Server className="h-3.5 w-3.5" />
-                  Connection settings
-                </span>
-                {showAdvanced ? (
-                  <ChevronUp className="h-4 w-4" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" />
-                )}
-              </button>
-
-              {showAdvanced && (
-                <div className="mt-2.5 space-y-3 rounded-xl bg-[#0B1120] border border-slate-800 p-3.5 animate-fade-in">
-                  <div>
-                    <label className="mb-1 block text-xs text-slate-400">
-                      Server URL <span className="text-slate-500">(optional)</span>
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        type="url"
-                        value={serverUrl}
-                        onChange={(e) => setServerUrl(e.target.value)}
-                        placeholder="https://photos.example.com"
-                        className="flex-1 rounded-lg bg-[#0F172A] border border-slate-700 px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-500 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleTest}
-                        disabled={testing}
-                        className="rounded-lg border border-slate-700 bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-amber-500/60 hover:text-amber-400 transition-colors disabled:opacity-50"
-                      >
-                        {testing ? '...' : 'Test'}
-                      </button>
-                    </div>
-                    {testResult === 'ok' && (
-                      <p className="mt-1 text-[11px] text-emerald-400">
-                        Server is reachable.
-                      </p>
-                    )}
-                    {testResult === 'fail' && (
-                      <p className="mt-1 text-[11px] text-rose-400">
-                        Unable to reach server. Please check the URL.
-                      </p>
-                    )}
-                  </div>
-
-                  <label className="flex cursor-pointer items-center justify-between gap-3 pt-1">
-                    <div>
-                      <span className="block text-xs font-medium text-slate-300">
-                        Cloud account sync
-                      </span>
-                      <span className="block text-[11px] text-slate-500">
-                        Sync albums and favorites across devices
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={config.usePocketBase}
-                      onChange={(e) => updateConfig({ usePocketBase: e.target.checked })}
-                      className="h-4 w-4 rounded border-slate-600 bg-[#0F172A] text-amber-500 focus:ring-amber-500"
-                    />
-                  </label>
-                </div>
-              )}
-            </div>
-
             {error && (
               <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-300">
                 {error}
@@ -202,6 +110,18 @@ export const LoginView: React.FC = () => {
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               Sign in
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setUsername(DEMO_USERNAME);
+                setPassword(DEMO_PASSWORD);
+                setError('');
+              }}
+              className="classic-transition w-full rounded-xl border border-slate-700/70 bg-transparent px-4 py-2 text-xs font-medium text-slate-400 hover:border-amber-500/40 hover:text-amber-300"
+            >
+              Use demo account ({DEMO_USERNAME} / {DEMO_PASSWORD})
             </button>
           </form>
         </div>

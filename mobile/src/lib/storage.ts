@@ -17,6 +17,8 @@ export const PREF_KEYS = {
   autoBackup: 'gallery_auto_backup',
   backupRoot: 'gallery_backup_root',
   uploadQueue: 'gallery_upload_queue',
+  backedUpIds: 'gallery_backed_up_asset_ids',
+  lastBackupAt: 'gallery_last_backup_at',
 } as const;
 
 export async function saveSecure(key: string, value: string): Promise<void> {

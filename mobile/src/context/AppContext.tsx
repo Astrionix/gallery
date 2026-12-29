@@ -1,4 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
+import * as MediaLibrary from 'expo-media-library';
 import * as Network from 'expo-network';
 import type { Album, AuthSession, StorageUsage, UploadJob } from '../types';
 import {
@@ -10,7 +12,7 @@ import {
   saveJson,
   saveSecure,
 } from '../lib/storage';
-import { DEFAULT_QUOTA_BYTES, normalizeBaseUrl } from '../lib/format';
+import { DEFAULT_QUOTA_BYTES, getCameraBackupDir, normalizeBaseUrl } from '../lib/format';
 import {
   fetchStorageUsage,
   loginFileBrowser,
@@ -18,6 +20,14 @@ import {
   uploadLocalFile,
   verifyServer,
 } from '../lib/api';
+
+interface EnqueueInput {
+  assetId?: string;
+  localUri: string;
+  fileName: string;
+  targetDir: string;
+  size?: number;
+}
 
 interface AppContextValue {
   ready: boolean;
@@ -32,6 +42,9 @@ interface AppContextValue {
   autoBackup: boolean;
   backupRoot: string;
   uploadQueue: UploadJob[];
+  backedUpCount: number;
+  lastBackupAt: string | null;
+  isScanningBackup: boolean;
   setServerUrl: (url: string) => Promise<void>;
   setUsePocketBase: (enabled: boolean) => Promise<void>;
   checkConnection: (urlOverride?: string) => Promise<boolean>;
@@ -47,12 +60,28 @@ interface AppContextValue {
   setWifiOnly: (val: boolean) => void;
   setAutoBackup: (val: boolean) => void;
   setBackupRoot: (val: string) => void;
-  enqueueUploads: (jobs: Array<{ localUri: string; fileName: string; targetDir: string; size?: number }>) => void;
+  enqueueUploads: (jobs: EnqueueInput[]) => void;
+  runAutoBackupScan: (force?: boolean) => Promise<number>;
+  resetBackupHistory: () => void;
   retryUpload: (id: string) => void;
   clearCompletedUploads: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+async function isAllowedNetwork(wifiOnly: boolean): Promise<boolean> {
+  if (!wifiOnly) return true;
+  try {
+    const state = await Network.getNetworkStateAsync();
+    return (
+      state.type === Network.NetworkStateType.WIFI ||
+      state.type === Network.NetworkStateType.ETHERNET ||
+      state.type === Network.NetworkStateType.VPN
+    );
+  } catch {
+    return true;
+  }
+}
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [ready, setReady] = useState(false);
@@ -67,7 +96,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [autoBackup, setAutoBackupState] = useState(false);
   const [backupRoot, setBackupRootState] = useState('/CameraBackup');
   const [uploadQueue, setUploadQueue] = useState<UploadJob[]>([]);
+  const [backedUpIds, setBackedUpIds] = useState<string[]>([]);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
+  const [isScanningBackup, setIsScanningBackup] = useState(false);
+
   const processingRef = useRef(false);
+  const scanningRef = useRef(false);
+  const backedUpRef = useRef<Set<string>>(new Set());
+  const queueRef = useRef<UploadJob[]>([]);
+
+  useEffect(() => {
+    backedUpRef.current = new Set(backedUpIds);
+  }, [backedUpIds]);
+
+  useEffect(() => {
+    queueRef.current = uploadQueue;
+  }, [uploadQueue]);
 
   // Hydrate persisted state
   useEffect(() => {
@@ -85,6 +129,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         savedAuto,
         savedRoot,
         savedQueue,
+        savedBackedUp,
+        savedLastBackup,
       ] = await Promise.all([
         loadJson<string>(PREF_KEYS.serverUrl, ''),
         loadJson<boolean>(PREF_KEYS.usePocketBase, process.env.EXPO_PUBLIC_PB_ENABLED === 'true'),
@@ -98,6 +144,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loadJson<boolean>(PREF_KEYS.autoBackup, false),
         loadJson<string>(PREF_KEYS.backupRoot, '/CameraBackup'),
         loadJson<UploadJob[]>(PREF_KEYS.uploadQueue, []),
+        loadJson<string[]>(PREF_KEYS.backedUpIds, []),
+        loadJson<string | null>(PREF_KEYS.lastBackupAt, null),
       ]);
 
       setServerUrlState(normalizeBaseUrl(savedUrl));
@@ -115,7 +163,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setWifiOnlyState(savedWifiOnly);
       setAutoBackupState(savedAuto);
       setBackupRootState(savedRoot || '/CameraBackup');
-      setUploadQueue(savedQueue.map((j) => (j.status === 'uploading' ? { ...j, status: 'queued' } : j)));
+      setUploadQueue(
+        savedQueue.map((j) => (j.status === 'uploading' ? { ...j, status: 'queued' } : j))
+      );
+      setBackedUpIds(savedBackedUp);
+      backedUpRef.current = new Set(savedBackedUp);
+      setLastBackupAt(savedLastBackup);
       setReady(true);
 
       if (savedUrl) {
@@ -277,27 +330,121 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return next;
   };
 
-  const enqueueUploads = useCallback(
-    (jobs: Array<{ localUri: string; fileName: string; targetDir: string; size?: number }>) => {
-      const newJobs: UploadJob[] = jobs.map((j) => ({
-        id: `up_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
-        localUri: j.localUri,
-        fileName: j.fileName,
-        targetDir: j.targetDir,
-        size: j.size,
-        progress: 0,
-        status: 'queued',
-        createdAt: new Date().toISOString(),
-      }));
-      setUploadQueue((prev) => persistQueue([...newJobs, ...prev]));
+  const enqueueUploads = useCallback((jobs: EnqueueInput[]) => {
+    if (!jobs.length) return;
+    const newJobs: UploadJob[] = jobs.map((j) => ({
+      id: `up_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      assetId: j.assetId,
+      localUri: j.localUri,
+      fileName: j.fileName,
+      targetDir: j.targetDir,
+      size: j.size,
+      progress: 0,
+      status: 'queued',
+      createdAt: new Date().toISOString(),
+    }));
+    setUploadQueue((prev) => persistQueue([...newJobs, ...prev]));
+  }, []);
+
+  const markAssetBackedUp = useCallback((assetId: string) => {
+    setBackedUpIds((prev) => {
+      if (prev.includes(assetId)) return prev;
+      const next = [assetId, ...prev];
+      void saveJson(PREF_KEYS.backedUpIds, next);
+      return next;
+    });
+    const ts = new Date().toISOString();
+    setLastBackupAt(ts);
+    void saveJson(PREF_KEYS.lastBackupAt, ts);
+  }, []);
+
+  const resetBackupHistory = useCallback(() => {
+    setBackedUpIds([]);
+    backedUpRef.current = new Set();
+    setLastBackupAt(null);
+    void saveJson(PREF_KEYS.backedUpIds, []);
+    void saveJson(PREF_KEYS.lastBackupAt, null);
+  }, []);
+
+  const runAutoBackupScan = useCallback(
+    async (force = false): Promise<number> => {
+      if (!session || !serverUrl || scanningRef.current) return 0;
+      if (!force && !autoBackup) return 0;
+
+      scanningRef.current = true;
+      setIsScanningBackup(true);
+      try {
+        const networkOk = await isAllowedNetwork(wifiOnly);
+        if (!networkOk) return 0;
+
+        const perm = await MediaLibrary.getPermissionsAsync();
+        const granted = perm.granted
+          ? true
+          : force
+            ? (await MediaLibrary.requestPermissionsAsync()).granted
+            : false;
+        if (!granted) return 0;
+
+        const page = await MediaLibrary.getAssetsAsync({
+          first: 50,
+          mediaType: ['photo', 'video'],
+          sortBy: [[MediaLibrary.SortBy.creationTime, false]],
+        });
+
+        const activeQueueIds = new Set(
+          queueRef.current
+            .filter((j) => j.assetId && j.status !== 'failed')
+            .map((j) => j.assetId as string)
+        );
+
+        const newItems = page.assets.filter(
+          (a) => !backedUpRef.current.has(a.id) && !activeQueueIds.has(a.id)
+        );
+
+        if (newItems.length > 0) {
+          enqueueUploads(
+            newItems.map((a) => ({
+              assetId: a.id,
+              localUri: a.uri,
+              fileName: a.filename,
+              targetDir: getCameraBackupDir(backupRoot, a.creationTime),
+            }))
+          );
+        } else {
+          const ts = new Date().toISOString();
+          setLastBackupAt(ts);
+          void saveJson(PREF_KEYS.lastBackupAt, ts);
+        }
+        return newItems.length;
+      } catch {
+        return 0;
+      } finally {
+        scanningRef.current = false;
+        setIsScanningBackup(false);
+      }
     },
-    []
+    [session, serverUrl, autoBackup, wifiOnly, backupRoot, enqueueUploads]
   );
+
+  // Trigger auto backup on enable / launch / app returning to foreground
+  useEffect(() => {
+    if (!ready || !session || !serverUrl || !autoBackup) return;
+    void runAutoBackupScan(false);
+
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active') {
+        void runAutoBackupScan(false);
+      }
+    });
+    return () => sub.remove();
+  }, [ready, session, serverUrl, autoBackup, runAutoBackupScan]);
 
   const retryUpload = useCallback((id: string) => {
     setUploadQueue((prev) =>
       persistQueue(
-        prev.map((j) => (j.id === id ? { ...j, status: 'queued', progress: 0, error: undefined } : j))
+        prev.map((j) =>
+          j.id === id ? { ...j, status: 'queued', progress: 0, error: undefined } : j
+        )
       )
     );
   }, []);
@@ -316,24 +463,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     (async () => {
       try {
-        if (wifiOnly) {
-          const state = await Network.getNetworkStateAsync();
-          const isAllowed =
-            state.type === Network.NetworkStateType.WIFI ||
-            state.type === Network.NetworkStateType.ETHERNET ||
-            state.type === Network.NetworkStateType.VPN;
-          if (!isAllowed) {
-            setUploadQueue((prev) =>
-              persistQueue(
-                prev.map((j) =>
-                  j.id === nextJob.id
-                    ? { ...j, status: 'failed', error: 'Paused: waiting for Wi-Fi or Tailscale VPN' }
-                    : j
-                )
+        const networkOk = await isAllowedNetwork(wifiOnly);
+        if (!networkOk) {
+          setUploadQueue((prev) =>
+            persistQueue(
+              prev.map((j) =>
+                j.id === nextJob.id
+                  ? {
+                      ...j,
+                      status: 'failed',
+                      error: 'Paused: waiting for Wi-Fi or Tailscale VPN',
+                    }
+                  : j
               )
-            );
-            return;
-          }
+            )
+          );
+          return;
         }
 
         setUploadQueue((prev) =>
@@ -354,6 +499,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             );
           }
         );
+
+        if (nextJob.assetId) {
+          markAssetBackedUp(nextJob.assetId);
+        }
 
         setUploadQueue((prev) =>
           persistQueue(
@@ -379,7 +528,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         processingRef.current = false;
       }
     })();
-  }, [uploadQueue, session, serverUrl, wifiOnly, refreshUsage]);
+  }, [uploadQueue, session, serverUrl, wifiOnly, refreshUsage, markAssetBackedUp]);
 
   const value = useMemo<AppContextValue>(
     () => ({
@@ -395,6 +544,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       autoBackup,
       backupRoot,
       uploadQueue,
+      backedUpCount: backedUpIds.length,
+      lastBackupAt,
+      isScanningBackup,
       setServerUrl,
       setUsePocketBase,
       checkConnection,
@@ -411,6 +563,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAutoBackup,
       setBackupRoot,
       enqueueUploads,
+      runAutoBackupScan,
+      resetBackupHistory,
       retryUpload,
       clearCompletedUploads,
     }),
@@ -427,6 +581,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       autoBackup,
       backupRoot,
       uploadQueue,
+      backedUpIds.length,
+      lastBackupAt,
+      isScanningBackup,
       setServerUrl,
       setUsePocketBase,
       checkConnection,
@@ -443,6 +600,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAutoBackup,
       setBackupRoot,
       enqueueUploads,
+      runAutoBackupScan,
+      resetBackupHistory,
       retryUpload,
       clearCompletedUploads,
     ]

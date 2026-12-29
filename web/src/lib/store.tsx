@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import type { Album, AuthSession, ConnectionStatus, ServerConfig, StorageUsage } from '../types';
 import { DEFAULT_QUOTA_BYTES, STORAGE_KEYS, normalizeBaseUrl } from './config';
 import { checkServerHealth, fetchStorageUsage, loginFileBrowser, loginPocketBase } from './api';
+import { DEMO_PASSWORD, DEMO_TOKEN, DEMO_USERNAME } from './demoData';
 
 interface AppContextValue {
   config: ServerConfig;
@@ -10,6 +11,7 @@ interface AppContextValue {
   usage: StorageUsage;
   favorites: string[];
   albums: Album[];
+  trashPaths: string[];
   pbReady: boolean;
   updateConfig: (partial: Partial<ServerConfig>) => void;
   verifyConnection: (urlOverride?: string) => Promise<boolean>;
@@ -18,6 +20,10 @@ interface AppContextValue {
   refreshUsage: () => Promise<void>;
   toggleFavorite: (path: string) => void;
   isFavorite: (path: string) => boolean;
+  moveToTrash: (paths: string[]) => void;
+  restoreFromTrash: (paths: string[]) => void;
+  removeFromTrash: (paths: string[]) => void;
+  isTrashed: (path: string) => boolean;
   createAlbum: (name: string) => Album;
   deleteAlbum: (id: string) => void;
   addToAlbum: (albumId: string, path: string) => void;
@@ -53,7 +59,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       token,
       username: localStorage.getItem(STORAGE_KEYS.username) || 'user',
       provider:
-        (localStorage.getItem(STORAGE_KEYS.provider) as 'filebrowser' | 'pocketbase') ||
+        (localStorage.getItem(STORAGE_KEYS.provider) as 'filebrowser' | 'pocketbase' | 'demo') ||
         'filebrowser',
       pbToken: localStorage.getItem(STORAGE_KEYS.pbToken) || undefined,
     };
@@ -65,6 +71,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     loadJson<string[]>(STORAGE_KEYS.favorites, [])
   );
   const [albums, setAlbums] = useState<Album[]>(() => loadJson<Album[]>(STORAGE_KEYS.albums, []));
+  const [trashPaths, setTrashPaths] = useState<string[]>(() =>
+    loadJson<string[]>('gallery_trash_paths', [])
+  );
   const [pbReady, setPbReady] = useState(false);
 
   const updateConfig = useCallback((partial: Partial<ServerConfig>) => {
@@ -82,13 +91,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const verifyConnection = useCallback(
     async (urlOverride?: string): Promise<boolean> => {
+      if (session?.provider === 'demo') {
+        setStatus('connected');
+        return true;
+      }
       setStatus('checking');
       const target = urlOverride !== undefined ? normalizeBaseUrl(urlOverride) : config.baseUrl;
       const result = await checkServerHealth(target);
       setStatus(result.ok ? 'connected' : 'offline');
       return result.ok;
     },
-    [config.baseUrl]
+    [config.baseUrl, session?.provider]
   );
 
   const refreshUsage = useCallback(async () => {
@@ -116,6 +129,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signIn = useCallback(
     async (username: string, password: string, urlOverride?: string) => {
+      if (username === DEMO_USERNAME && password === DEMO_PASSWORD) {
+        localStorage.setItem(STORAGE_KEYS.token, DEMO_TOKEN);
+        localStorage.setItem(STORAGE_KEYS.username, DEMO_USERNAME);
+        localStorage.setItem(STORAGE_KEYS.provider, 'demo');
+        localStorage.removeItem(STORAGE_KEYS.pbToken);
+        setStatus('connected');
+        setSession({ token: DEMO_TOKEN, username: DEMO_USERNAME, provider: 'demo' });
+        return;
+      }
+
       const targetUrl = urlOverride !== undefined ? normalizeBaseUrl(urlOverride) : config.baseUrl;
       if (urlOverride !== undefined) {
         updateConfig({ baseUrl: targetUrl });
@@ -168,6 +191,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const isFavorite = useCallback((path: string) => favorites.includes(path), [favorites]);
+
+  const moveToTrash = useCallback((paths: string[]) => {
+    if (!paths.length) return;
+    setTrashPaths((prev) => {
+      const next = Array.from(new Set([...paths, ...prev]));
+      localStorage.setItem('gallery_trash_paths', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const restoreFromTrash = useCallback((paths: string[]) => {
+    if (!paths.length) return;
+    const set = new Set(paths);
+    setTrashPaths((prev) => {
+      const next = prev.filter((p) => !set.has(p));
+      localStorage.setItem('gallery_trash_paths', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const removeFromTrash = useCallback((paths: string[]) => {
+    if (!paths.length) return;
+    const set = new Set(paths);
+    setTrashPaths((prev) => {
+      const next = prev.filter((p) => !set.has(p));
+      localStorage.setItem('gallery_trash_paths', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const isTrashed = useCallback((path: string) => trashPaths.includes(path), [trashPaths]);
 
   const createAlbum = useCallback((name: string): Album => {
     const now = new Date().toISOString();
@@ -238,6 +292,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       usage,
       favorites,
       albums,
+      trashPaths,
       pbReady,
       updateConfig,
       verifyConnection,
@@ -246,6 +301,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       refreshUsage,
       toggleFavorite,
       isFavorite,
+      moveToTrash,
+      restoreFromTrash,
+      removeFromTrash,
+      isTrashed,
       createAlbum,
       deleteAlbum,
       addToAlbum,
@@ -259,6 +318,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       usage,
       favorites,
       albums,
+      trashPaths,
       pbReady,
       updateConfig,
       verifyConnection,
@@ -267,6 +327,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       refreshUsage,
       toggleFavorite,
       isFavorite,
+      moveToTrash,
+      restoreFromTrash,
+      removeFromTrash,
+      isTrashed,
       createAlbum,
       deleteAlbum,
       addToAlbum,

@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
@@ -14,7 +15,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library';
 import { colors, radius, spacing } from '../theme';
 import { useApp } from '../context/AppContext';
-import { formatBytes, getCameraBackupDir } from '../lib/format';
+import { formatBytes, formatDateTime, getCameraBackupDir } from '../lib/format';
 
 export const BackupScreen: React.FC = () => {
   const {
@@ -22,13 +23,44 @@ export const BackupScreen: React.FC = () => {
     autoBackup,
     backupRoot,
     uploadQueue,
+    backedUpCount,
+    lastBackupAt,
+    isScanningBackup,
     setWifiOnly,
     setAutoBackup,
     setBackupRoot,
     enqueueUploads,
+    runAutoBackupScan,
+    resetBackupHistory,
     retryUpload,
     clearCompletedUploads,
   } = useApp();
+
+  const handleToggleAutoBackup = async (enabled: boolean) => {
+    if (enabled) {
+      const perm = await MediaLibrary.requestPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission needed', 'Allow photo library access to enable auto backup.');
+        return;
+      }
+      setAutoBackup(true);
+      const count = await runAutoBackupScan(true);
+      if (count > 0) {
+        Alert.alert('Auto Backup Started', `Queued ${count} new photo(s)/video(s) for upload.`);
+      }
+    } else {
+      setAutoBackup(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    const count = await runAutoBackupScan(true);
+    if (count > 0) {
+      Alert.alert('Sync Queued', `Found and queued ${count} new item(s).`);
+    } else {
+      Alert.alert('Up to Date', 'No new photos or videos to back up right now.');
+    }
+  };
 
   const handlePickFromGallery = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -48,6 +80,7 @@ export const BackupScreen: React.FC = () => {
     const targetDir = getCameraBackupDir(backupRoot);
     enqueueUploads(
       result.assets.map((asset, i) => ({
+        assetId: asset.assetId || undefined,
         localUri: asset.uri,
         fileName: asset.fileName || `IMG_${Date.now()}_${i}.jpg`,
         targetDir,
@@ -56,29 +89,15 @@ export const BackupScreen: React.FC = () => {
     );
   };
 
-  const handleBackupRecentCameraRoll = async () => {
-    const perm = await MediaLibrary.requestPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Permission needed', 'Allow Media Library access for camera roll backup.');
-      return;
-    }
-    const assets = await MediaLibrary.getAssetsAsync({
-      first: 20,
-      mediaType: ['photo', 'video'],
-      sortBy: [[MediaLibrary.SortBy.creationTime, false]],
-    });
-    if (!assets.assets.length) {
-      Alert.alert('Empty', 'No recent photos or videos found.');
-      return;
-    }
-    enqueueUploads(
-      assets.assets.map((a) => ({
-        localUri: a.uri,
-        fileName: a.filename,
-        targetDir: getCameraBackupDir(backupRoot, a.creationTime),
-      }))
+  const handleResetHistory = () => {
+    Alert.alert(
+      'Reset backup history?',
+      'This will allow previously uploaded camera roll items to be scanned and uploaded again.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Reset', style: 'destructive', onPress: resetBackupHistory },
+      ]
     );
-    Alert.alert('Backup Queued', `Queued ${assets.assets.length} recent items for upload.`);
   };
 
   return (
@@ -92,17 +111,45 @@ export const BackupScreen: React.FC = () => {
         )}
       </View>
 
-      {/* Settings Card */}
+      {/* Auto Backup Status Card */}
       <View style={styles.card}>
-        <Text style={styles.label}>Target Folder</Text>
-        <TextInput
-          value={backupRoot}
-          onChangeText={setBackupRoot}
-          placeholder="/CameraBackup"
-          placeholderTextColor={colors.textDim}
-          style={styles.input}
-        />
-        <Text style={styles.hint}>Saves as {getCameraBackupDir(backupRoot)}/filename</Text>
+        <View style={styles.statusHeader}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.statusTitle}>
+              {isScanningBackup
+                ? 'Scanning camera roll...'
+                : autoBackup
+                  ? 'Auto Backup Active'
+                  : 'Auto Backup Off'}
+            </Text>
+            <Text style={styles.statusSub}>
+              {backedUpCount} synced
+              {lastBackupAt ? ` · Last check ${formatDateTime(lastBackupAt)}` : ''}
+            </Text>
+          </View>
+          {isScanningBackup ? (
+            <ActivityIndicator color={colors.gold} />
+          ) : (
+            <Ionicons
+              name={autoBackup ? 'cloud-done-outline' : 'cloud-offline-outline'}
+              size={24}
+              color={autoBackup ? colors.success : colors.textDim}
+            />
+          )}
+        </View>
+
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.switchTitle}>Auto backup new photos</Text>
+            <Text style={styles.switchSub}>Scans automatically on launch &amp; resume</Text>
+          </View>
+          <Switch
+            value={autoBackup}
+            onValueChange={(v) => void handleToggleAutoBackup(v)}
+            trackColor={{ false: colors.border, true: colors.goldHover }}
+            thumbColor={autoBackup ? colors.gold : '#cbd5e1'}
+          />
+        </View>
 
         <View style={styles.switchRow}>
           <View style={{ flex: 1 }}>
@@ -117,29 +164,36 @@ export const BackupScreen: React.FC = () => {
           />
         </View>
 
-        <View style={styles.switchRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.switchTitle}>Auto backup flag</Text>
-            <Text style={styles.switchSub}>Mark library for automatic sync</Text>
-          </View>
-          <Switch
-            value={autoBackup}
-            onValueChange={setAutoBackup}
-            trackColor={{ false: colors.border, true: colors.goldHover }}
-            thumbColor={autoBackup ? colors.gold : '#cbd5e1'}
-          />
-        </View>
+        <Text style={styles.label}>Target Folder</Text>
+        <TextInput
+          value={backupRoot}
+          onChangeText={setBackupRoot}
+          placeholder="/CameraBackup"
+          placeholderTextColor={colors.textDim}
+          style={styles.input}
+        />
+        <Text style={styles.hint}>Saves as {getCameraBackupDir(backupRoot)}/filename</Text>
 
         <View style={styles.actionRow}>
-          <Pressable onPress={handlePickFromGallery} style={styles.primaryBtn}>
-            <Ionicons name="images-outline" size={16} color={colors.bg} />
-            <Text style={styles.primaryText}>Pick Photos</Text>
+          <Pressable
+            onPress={() => void handleSyncNow()}
+            disabled={isScanningBackup}
+            style={styles.primaryBtn}
+          >
+            <Ionicons name="sync-outline" size={16} color={colors.bg} />
+            <Text style={styles.primaryText}>Sync Now</Text>
           </Pressable>
-          <Pressable onPress={handleBackupRecentCameraRoll} style={styles.secondaryBtn}>
-            <Ionicons name="cloud-upload-outline" size={16} color={colors.gold} />
-            <Text style={styles.secondaryText}>Last 20</Text>
+          <Pressable onPress={() => void handlePickFromGallery()} style={styles.secondaryBtn}>
+            <Ionicons name="images-outline" size={16} color={colors.gold} />
+            <Text style={styles.secondaryText}>Pick</Text>
           </Pressable>
         </View>
+
+        {backedUpCount > 0 && (
+          <Pressable onPress={handleResetHistory} style={styles.resetBtn}>
+            <Text style={styles.resetText}>Reset backup history</Text>
+          </Pressable>
+        )}
       </View>
 
       <Text style={styles.queueTitle}>Upload Queue ({uploadQueue.length})</Text>
@@ -151,7 +205,13 @@ export const BackupScreen: React.FC = () => {
         ListEmptyComponent={<Text style={styles.empty}>No uploads queued yet.</Text>}
         renderItem={({ item }) => (
           <View style={styles.jobCard}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
               <Text style={styles.jobName} numberOfLines={1}>
                 {item.fileName}
               </Text>
@@ -175,7 +235,14 @@ export const BackupScreen: React.FC = () => {
               </View>
             )}
             {item.status === 'failed' && (
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginTop: 6,
+                }}
+              >
                 <Text style={styles.errorText} numberOfLines={1}>
                   {item.error || 'Failed'}
                 </Text>
@@ -211,7 +278,20 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: spacing.lg,
   },
-  label: { fontSize: 12, fontWeight: '600', color: colors.textMuted, marginBottom: 6 },
+  statusHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: spacing.md,
+  },
+  statusTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  statusSub: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
+  label: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMuted,
+    marginTop: spacing.sm,
+    marginBottom: 6,
+  },
   input: {
     backgroundColor: colors.bg,
     borderWidth: 1,
@@ -233,7 +313,7 @@ const styles = StyleSheet.create({
   },
   switchTitle: { color: colors.text, fontSize: 13, fontWeight: '600' },
   switchSub: { color: colors.textDim, fontSize: 11 },
-  actionRow: { flexDirection: 'row', gap: 10, marginTop: spacing.md },
+  actionRow: { flexDirection: 'row', gap: 10 },
   primaryBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -254,10 +334,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(245, 158, 11, 0.3)',
     borderRadius: radius.md,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     paddingVertical: 11,
   },
   secondaryText: { color: colors.gold, fontWeight: '700', fontSize: 13 },
+  resetBtn: { alignItems: 'center', marginTop: 10, paddingVertical: 4 },
+  resetText: { color: colors.textDim, fontSize: 11, textDecorationLine: 'underline' },
   queueTitle: {
     color: colors.textMuted,
     fontSize: 12,
@@ -274,7 +356,12 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   jobName: { color: colors.text, fontSize: 13, fontWeight: '600', flex: 1, marginRight: 8 },
-  jobStatus: { color: colors.textMuted, fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
+  jobStatus: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
   jobMeta: { color: colors.textDim, fontSize: 11, marginTop: 2 },
   progressTrack: {
     height: 4,

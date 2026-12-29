@@ -1,4 +1,4 @@
-export type NavTab = 'photos' | 'files' | 'albums' | 'settings';
+export type NavTab = 'photos' | 'files' | 'albums' | 'trash' | 'settings';
 
 export interface FileResource {
   path: string;
@@ -40,7 +40,7 @@ export interface ServerConfig {
 export interface AuthSession {
   token: string;
   username: string;
-  provider: 'filebrowser' | 'pocketbase';
+  provider: 'filebrowser' | 'pocketbase' | 'demo';
   pbToken?: string;
 }
 

@@ -35,6 +35,7 @@ export type UploadStatus = 'queued' | 'uploading' | 'done' | 'failed';
 
 export interface UploadJob {
   id: string;
+  assetId?: string;
   localUri: string;
   fileName: string;
   targetDir: string;

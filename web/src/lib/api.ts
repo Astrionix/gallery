@@ -1,5 +1,16 @@
 import type { Album, FileResource, StorageUsage } from '../types';
 import { DEFAULT_QUOTA_BYTES, encodeFilePath, isMediaFile, joinPath, normalizeBaseUrl } from './config';
+import {
+  addDemoUploadedFile,
+  createDemoFolder,
+  deleteDemoResource,
+  getDemoDirectory,
+  getDemoMedia,
+  getDemoRawUrl,
+  getDemoUsage,
+  isDemoToken,
+  renameDemoResource,
+} from './demoData';
 
 export class ApiError extends Error {
   status: number;
@@ -88,6 +99,7 @@ export async function fetchResource(
   token: string,
   path: string
 ): Promise<FileResource> {
+  if (isDemoToken(token)) return getDemoDirectory(path);
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   const res = await fetch(buildUrl(baseUrl, `/api/resources${encodeFilePath(cleanPath)}`), {
     headers: authHeaders(token),
@@ -114,6 +126,11 @@ export async function scanAllMedia(
   maxDepth = 5,
   onBatch?: (items: FileResource[]) => void
 ): Promise<FileResource[]> {
+  if (isDemoToken(token)) {
+    const demo = getDemoMedia();
+    onBatch?.(demo);
+    return demo;
+  }
   const collected: FileResource[] = [];
   const visited = new Set<string>();
   const queue: Array<{ path: string; depth: number }> = [{ path: rootPath, depth: 0 }];
@@ -161,6 +178,7 @@ export async function scanAllMedia(
 
 /** Direct media/thumbnail URL using FileBrowser's /api/raw{path}?auth={token} */
 export function getRawUrl(baseUrl: string, token: string, path: string, download = false): string {
+  if (isDemoToken(token)) return getDemoRawUrl(path);
   const encoded = encodeFilePath(path);
   const params = new URLSearchParams({ auth: token });
   if (download) params.set('download', 'true');
@@ -169,6 +187,10 @@ export function getRawUrl(baseUrl: string, token: string, path: string, download
 
 /** Create a folder (POST /api/resources/{path}/) */
 export async function createFolder(baseUrl: string, token: string, dirPath: string, name: string): Promise<void> {
+  if (isDemoToken(token)) {
+    createDemoFolder(dirPath, name);
+    return;
+  }
   const target = `${joinPath(dirPath, name).replace(/\/+$/, '')}/`;
   const res = await fetch(buildUrl(baseUrl, `/api/resources${encodeFilePath(target)}`), {
     method: 'POST',
@@ -187,6 +209,21 @@ export function uploadFileWithProgress(
   file: File,
   onProgress: (percent: number) => void
 ): Promise<void> {
+  if (isDemoToken(token)) {
+    return new Promise((resolve) => {
+      let pct = 0;
+      onProgress(0);
+      const timer = setInterval(() => {
+        pct = Math.min(100, pct + 18);
+        onProgress(pct);
+        if (pct >= 100) {
+          clearInterval(timer);
+          addDemoUploadedFile(file, dirPath);
+          resolve();
+        }
+      }, 120);
+    });
+  }
   const target = joinPath(dirPath, file.name);
   const url = buildUrl(baseUrl, `/api/resources${encodeFilePath(target)}?override=true`);
 
@@ -217,6 +254,10 @@ export function uploadFileWithProgress(
 
 /** Delete a file or folder */
 export async function deleteResource(baseUrl: string, token: string, path: string): Promise<void> {
+  if (isDemoToken(token)) {
+    deleteDemoResource(path);
+    return;
+  }
   const res = await fetch(buildUrl(baseUrl, `/api/resources${encodeFilePath(path)}`), {
     method: 'DELETE',
     headers: authHeaders(token),
@@ -233,6 +274,10 @@ export async function renameResource(
   path: string,
   newName: string
 ): Promise<void> {
+  if (isDemoToken(token)) {
+    renameDemoResource(path, newName);
+    return;
+  }
   const parent = path.slice(0, path.lastIndexOf('/')) || '/';
   const destination = joinPath(parent, newName);
   const params = new URLSearchParams({
@@ -254,6 +299,9 @@ export async function renameResource(
 
 /** Create a FileBrowser share link if available */
 export async function createShareLink(baseUrl: string, token: string, path: string): Promise<string> {
+  if (isDemoToken(token)) {
+    return `${window.location.origin}/demo/share/${encodeURIComponent(path.split('/').pop() || 'item')}`;
+  }
   const res = await fetch(buildUrl(baseUrl, `/api/share${encodeFilePath(path)}`), {
     method: 'POST',
     headers: {
@@ -279,6 +327,7 @@ export async function createShareLink(baseUrl: string, token: string, path: stri
 
 /** Fetch storage usage from FileBrowser /api/usage/ with fallback to 2 TB quota */
 export async function fetchStorageUsage(baseUrl: string, token: string): Promise<StorageUsage> {
+  if (isDemoToken(token)) return getDemoUsage();
   try {
     const res = await fetch(buildUrl(baseUrl, '/api/usage/'), {
       headers: authHeaders(token),
