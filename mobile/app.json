@@ -1,0 +1,50 @@
+{
+  "expo": {
+    "name": "Gallery",
+    "slug": "gallery-personal-cloud",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B1120",
+    "splash": {
+      "backgroundColor": "#0B1120"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Gallery needs access to your photos to back them up to your personal server.",
+        "NSLocalNetworkUsageDescription": "Gallery connects to your home server over Tailscale or LAN."
+      }
+    },
+    "android": {
+      "package": "com.gallery.personalcloud",
+      "usesCleartextTraffic": true,
+      "permissions": [
+        "READ_MEDIA_IMAGES",
+        "READ_MEDIA_VIDEO",
+        "READ_EXTERNAL_STORAGE",
+        "ACCESS_NETWORK_STATE",
+        "ACCESS_WIFI_STATE"
+      ],
+      "backgroundColor": "#0B1120"
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Gallery needs access to your photos and videos to back them up."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow Gallery to access your camera roll for backup.",
+          "savePhotosPermission": "Allow Gallery to save downloaded photos.",
+          "isAccessMediaLocationEnabled": true
+        }
+      ],
+      "expo-asset"
+    ]
+  }
+}
