@@ -1,7 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Album, AuthSession, ConnectionStatus, ServerConfig, StorageUsage } from '../types';
 import { DEFAULT_QUOTA_BYTES, STORAGE_KEYS, normalizeBaseUrl } from './config';
-import { checkServerHealth, fetchStorageUsage, loginFileBrowser, loginPocketBase } from './api';
+import {
+  checkServerHealth,
+  fetchStorageUsage,
+  loginFileBrowser,
+  loginPocketBase,
+  setUnauthorizedHandler,
+} from './api';
 import { DEMO_PASSWORD, DEMO_TOKEN, DEMO_USERNAME } from './demoData';
 
 interface AppContextValue {
@@ -129,7 +135,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signIn = useCallback(
     async (username: string, password: string, urlOverride?: string) => {
-      if (username === DEMO_USERNAME && password === DEMO_PASSWORD) {
+      if (import.meta.env.DEV && username === DEMO_USERNAME && password === DEMO_PASSWORD) {
         localStorage.setItem(STORAGE_KEYS.token, DEMO_TOKEN);
         localStorage.setItem(STORAGE_KEYS.username, DEMO_USERNAME);
         localStorage.setItem(STORAGE_KEYS.provider, 'demo');
@@ -180,6 +186,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSession(null);
     setPbReady(false);
   }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      signOut();
+      setStatus('offline');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [signOut]);
 
   const toggleFavorite = useCallback((path: string) => {
     setFavorites((prev) => {

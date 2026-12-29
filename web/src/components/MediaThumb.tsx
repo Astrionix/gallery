@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Check, Film, Heart, ImageOff } from 'lucide-react';
 import type { FileResource } from '../types';
 import { isVideoFile } from '../lib/config';
-import { getRawUrl } from '../lib/api';
+import { getRawUrl, getThumbUrl } from '../lib/api';
 
 interface MediaThumbProps {
   item: FileResource;
@@ -29,8 +29,10 @@ export const MediaThumb: React.FC<MediaThumbProps> = ({
 }) => {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [useRawFallback, setUseRawFallback] = useState(false);
   const video = isVideoFile(item);
   const rawUrl = getRawUrl(baseUrl, token, item.path);
+  const imgSrc = useRawFallback ? rawUrl : getThumbUrl(baseUrl, token, item.path);
 
   return (
     <div
@@ -84,12 +86,18 @@ export const MediaThumb: React.FC<MediaThumbProps> = ({
           </div>
         ) : (
           <img
-            src={rawUrl}
+            src={imgSrc}
             alt={item.name}
             loading="lazy"
             decoding="async"
             onLoad={() => setLoaded(true)}
-            onError={() => setFailed(true)}
+            onError={() => {
+              if (!useRawFallback) {
+                setUseRawFallback(true);
+              } else {
+                setFailed(true);
+              }
+            }}
             className={`h-full w-full object-cover transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03] ${
               loaded ? 'opacity-100' : 'opacity-0'
             }`}

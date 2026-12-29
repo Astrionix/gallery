@@ -20,6 +20,16 @@ export class ApiError extends Error {
   }
 }
 
+let onUnauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorizedHandler = handler;
+}
+
+function handleUnauthorized(): void {
+  onUnauthorizedHandler?.();
+}
+
 function buildUrl(baseUrl: string, path: string): string {
   const base = normalizeBaseUrl(baseUrl);
   return `${base}${path}`;
@@ -106,6 +116,7 @@ export async function fetchResource(
   });
 
   if (res.status === 401 || res.status === 403) {
+    handleUnauthorized();
     throw new ApiError('Session expired. Please sign in again.', res.status);
   }
   if (!res.ok) {
@@ -183,6 +194,14 @@ export function getRawUrl(baseUrl: string, token: string, path: string, download
   const params = new URLSearchParams({ auth: token });
   if (download) params.set('download', 'true');
   return buildUrl(baseUrl, `/api/raw${encoded}?${params.toString()}`);
+}
+
+/** Lightweight thumbnail URL using FileBrowser's built-in /api/preview/thumb{path}?auth={token} */
+export function getThumbUrl(baseUrl: string, token: string, path: string): string {
+  if (isDemoToken(token)) return getDemoRawUrl(path);
+  const encoded = encodeFilePath(path);
+  const params = new URLSearchParams({ auth: token });
+  return buildUrl(baseUrl, `/api/preview/thumb${encoded}?${params.toString()}`);
 }
 
 /** Create a folder (POST /api/resources/{path}/) */
