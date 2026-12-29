@@ -35,9 +35,11 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
     toggleFavorite,
     isTrashed,
     moveToTrash,
+    restoreFromTrash,
     albums,
     addToAlbum,
     createAlbum,
+    usage,
     setCalculatedUsage,
     refreshUsage,
   } = useApp();
@@ -56,6 +58,7 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
 
   // Drag-and-drop & upload state
   const [isDragging, setIsDragging] = useState(false);
+  const [toast, setToast] = useState<{ message: string; undoPaths?: string[] } | null>(null);
   const [uploadState, setUploadState] = useState<{
     name: string;
     percent: number;
@@ -92,6 +95,11 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
   const handleUploadFiles = useCallback(
     async (files: File[]) => {
       if (!files.length || !token) return;
+      const incomingBytes = files.reduce((sum, f) => sum + (f.size || 0), 0);
+      if (usage.total > 0 && usage.used + incomingBytes > usage.total) {
+        setError('Storage limit reached (20 GB per user). Delete items from Trash to free space.');
+        return;
+      }
       const now = new Date();
       const targetDir = `/CameraBackup/${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
       setError('');
@@ -120,7 +128,7 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
         setUploadState(null);
       }
     },
-    [config.baseUrl, token, loadMedia, refreshUsage]
+    [config.baseUrl, token, usage.total, usage.used, loadMedia, refreshUsage]
   );
 
   useEffect(() => {
@@ -174,16 +182,27 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
     setShowBulkAlbums(false);
   };
 
+  const showToast = (message: string, undoPaths?: string[]) => {
+    setToast({ message, undoPaths });
+    setTimeout(() => {
+      setToast((prev) => (prev?.message === message ? null : prev));
+    }, 4000);
+  };
+
   const handleBulkFavorite = () => {
+    const count = selectedPaths.size;
     for (const path of selectedPaths) {
       if (!isFavorite(path)) toggleFavorite(path);
     }
     clearSelection();
+    showToast(`Added ${count} ${count === 1 ? 'item' : 'items'} to Favorites`);
   };
 
   const handleBulkTrash = () => {
-    moveToTrash(Array.from(selectedPaths));
+    const paths = Array.from(selectedPaths);
+    moveToTrash(paths);
     clearSelection();
+    showToast(`Moved ${paths.length} ${paths.length === 1 ? 'item' : 'items'} to Trash`, paths);
   };
 
   const handleBulkAddAlbum = (albumId: string) => {
@@ -442,9 +461,23 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
       )}
 
       {loading && media.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-24 text-slate-400">
-          <Loader2 className="h-6 w-6 animate-spin text-amber-400 mb-3" />
-          <p className="text-sm">Loading your photos...</p>
+        <div className="space-y-6 px-1">
+          <div>
+            <div className="h-4 w-20 rounded-md skeleton-tile mb-3" />
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1">
+              {Array.from({ length: 12 }).map((_, i) => (
+                <div key={i} className="aspect-square rounded-[3px] skeleton-tile" />
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="h-4 w-28 rounded-md skeleton-tile mb-3" />
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="aspect-square rounded-[3px] skeleton-tile" />
+              ))}
+            </div>
+          </div>
         </div>
       ) : groups.length === 0 ? (
         <div className="mx-1 flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-[#0F172A]/40 py-20 px-4 text-center">
@@ -459,9 +492,28 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
           </p>
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="relative space-y-6">
+          {/* Right-edge Timeline Scrubber */}
+          {groups.length >= 2 && (
+            <div className="hidden lg:flex fixed right-3 top-1/2 -translate-y-1/2 z-20 flex-col items-end gap-1">
+              {groups.map((group) => (
+                <button
+                  key={`jump-${group.label}`}
+                  type="button"
+                  onClick={() => {
+                    const el = document.getElementById(`group-${group.label.replace(/\s+/g, '-')}`);
+                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="classic-transition rounded-full bg-[#0F172A]/85 border border-slate-800/80 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-400 hover:border-amber-500/50 hover:text-amber-300"
+                >
+                  {group.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           {groups.map((group) => (
-            <section key={group.label}>
+            <section key={group.label} id={`group-${group.label.replace(/\s+/g, '-')}`} className="scroll-mt-20">
               <h2 className="sticky top-16 z-10 px-1 py-2.5 bg-[#0B1120]/90 text-[14px] font-medium tracking-[-0.01em] text-slate-100 flex items-center gap-2">
                 <span>{group.label}</span>
                 <span className="text-[11px] font-normal text-slate-500">{group.items.length}</span>
@@ -484,6 +536,25 @@ export const PhotosView: React.FC<PhotosViewProps> = ({
               </div>
             </section>
           ))}
+        </div>
+      )}
+
+      {/* Subtle Bottom Toast with Undo */}
+      {toast && (
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-full bg-[#162036] border border-slate-700 px-4 py-2.5 text-xs font-medium text-slate-100 shadow-2xl animate-fade-in">
+          <span>{toast.message}</span>
+          {toast.undoPaths && (
+            <button
+              type="button"
+              onClick={() => {
+                restoreFromTrash(toast.undoPaths!);
+                setToast(null);
+              }}
+              className="font-semibold text-amber-400 hover:text-amber-300"
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
 

@@ -112,17 +112,19 @@ export const LoginView: React.FC = () => {
               Sign in
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setUsername(DEMO_USERNAME);
-                setPassword(DEMO_PASSWORD);
-                setError('');
-              }}
-              className="classic-transition w-full rounded-xl border border-slate-700/70 bg-transparent px-4 py-2 text-xs font-medium text-slate-400 hover:border-amber-500/40 hover:text-amber-300"
-            >
-              Use demo account ({DEMO_USERNAME} / {DEMO_PASSWORD})
-            </button>
+            {import.meta.env.DEV && (
+              <button
+                type="button"
+                onClick={() => {
+                  setUsername(DEMO_USERNAME);
+                  setPassword(DEMO_PASSWORD);
+                  setError('');
+                }}
+                className="classic-transition w-full rounded-xl border border-slate-700/70 bg-transparent px-4 py-2 text-xs font-medium text-slate-400 hover:border-amber-500/40 hover:text-amber-300"
+              >
+                Use demo account ({DEMO_USERNAME} / {DEMO_PASSWORD})
+              </button>
+            )}
           </form>
         </div>
       </div>

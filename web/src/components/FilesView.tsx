@@ -34,7 +34,7 @@ import { useApp } from '../lib/store';
 import { Lightbox } from './Lightbox';
 
 export const FilesView: React.FC = () => {
-  const { config, session, refreshUsage } = useApp();
+  const { config, session, usage, refreshUsage } = useApp();
   const [currentPath, setCurrentPath] = useState('/');
   const [items, setItems] = useState<FileResource[]>([]);
   const [loading, setLoading] = useState(true);
@@ -113,6 +113,13 @@ export const FilesView: React.FC = () => {
   const handleUploadFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
+
+    const incomingBytes = files.reduce((sum, f) => sum + (f.size || 0), 0);
+    if (usage.total > 0 && usage.used + incomingBytes > usage.total) {
+      setError('Storage limit reached (20 GB per user). Free up space to upload more files.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
 
     try {
       for (let i = 0; i < files.length; i += 1) {

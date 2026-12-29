@@ -5,7 +5,6 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -15,11 +14,11 @@ import { colors, radius, spacing } from '../theme';
 import { useApp } from '../context/AppContext';
 
 interface LoginScreenProps {
-  onChangeServer: () => void;
+  onChangeServer?: () => void;
 }
 
-export const LoginScreen: React.FC<LoginScreenProps> = ({ onChangeServer }) => {
-  const { serverUrl, usePocketBase, setUsePocketBase, signIn } = useApp();
+export const LoginScreen: React.FC<LoginScreenProps> = () => {
+  const { signIn } = useApp();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -48,10 +47,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onChangeServer }) => {
     >
       <View style={styles.brand}>
         <View style={styles.logoBox}>
-          <Ionicons name="cloud-outline" size={28} color={colors.gold} />
+          <Ionicons name="images-outline" size={28} color={colors.gold} />
         </View>
         <Text style={styles.brandTitle}>Gallery</Text>
-        <Text style={styles.brandSub}>{serverUrl}</Text>
+        <Text style={styles.brandSub}>Your photos and videos, always private</Text>
       </View>
 
       <View style={styles.card}>
@@ -59,7 +58,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onChangeServer }) => {
         <TextInput
           value={username}
           onChangeText={setUsername}
-          placeholder="admin"
+          placeholder="Username"
           placeholderTextColor={colors.textDim}
           autoCapitalize="none"
           style={styles.input}
@@ -72,21 +71,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onChangeServer }) => {
           placeholder="••••••••"
           placeholderTextColor={colors.textDim}
           secureTextEntry
-          style={styles.input}
+          style={[styles.input, { marginBottom: spacing.lg }]}
         />
-
-        <View style={styles.pbRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.pbLabel}>PocketBase Multi-User Auth</Text>
-            <Text style={styles.pbHint}>Optional sync via /pb/</Text>
-          </View>
-          <Switch
-            value={usePocketBase}
-            onValueChange={(v) => void setUsePocketBase(v)}
-            trackColor={{ false: colors.border, true: colors.goldHover }}
-            thumbColor={usePocketBase ? colors.gold : '#cbd5e1'}
-          />
-        </View>
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
@@ -100,10 +86,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onChangeServer }) => {
           ) : (
             <Text style={styles.btnText}>Sign in</Text>
           )}
-        </Pressable>
-
-        <Pressable onPress={onChangeServer} style={styles.changeBtn}>
-          <Text style={styles.changeText}>Change Server URL</Text>
         </Pressable>
       </View>
     </KeyboardAvoidingView>
@@ -138,9 +120,9 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   brandSub: {
-    fontSize: 12,
+    fontSize: 13,
     color: colors.textMuted,
-    marginTop: 2,
+    marginTop: 4,
   },
   card: {
     backgroundColor: colors.surface,
@@ -165,25 +147,6 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 14,
   },
-  pbRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: spacing.lg,
-    marginBottom: spacing.lg,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  pbLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  pbHint: {
-    fontSize: 11,
-    color: colors.textDim,
-  },
   error: {
     color: colors.danger,
     fontSize: 12,
@@ -199,15 +162,5 @@ const styles = StyleSheet.create({
     color: colors.bg,
     fontWeight: '700',
     fontSize: 14,
-  },
-  changeBtn: {
-    marginTop: spacing.md,
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  changeText: {
-    color: colors.gold,
-    fontSize: 12,
-    fontWeight: '600',
   },
 });

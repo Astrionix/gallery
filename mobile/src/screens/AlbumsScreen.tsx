@@ -120,7 +120,22 @@ export const AlbumsScreen: React.FC = () => {
       </View>
 
       <FlatList
-        data={[{ id: 'favorites', name: 'Favorites', count: favorites.length, isFav: true }, ...albums.map((a) => ({ id: a.id, name: a.name, count: a.paths.length, isFav: false }))]}
+        data={[
+          {
+            id: 'favorites',
+            name: 'Favorites',
+            count: favorites.length,
+            coverPath: favorites[0],
+            isFav: true,
+          },
+          ...albums.map((a) => ({
+            id: a.id,
+            name: a.name,
+            count: a.paths.length,
+            coverPath: a.paths[0],
+            isFav: false,
+          })),
+        ]}
         keyExtractor={(a) => a.id}
         numColumns={2}
         columnWrapperStyle={{ gap: 12 }}
@@ -128,11 +143,19 @@ export const AlbumsScreen: React.FC = () => {
         renderItem={({ item }) => (
           <Pressable onPress={() => setSelectedId(item.id)} style={styles.card}>
             <View style={[styles.cover, item.isFav && { backgroundColor: colors.goldMuted }]}>
-              <Ionicons
-                name={item.isFav ? 'heart' : 'albums-outline'}
-                size={32}
-                color={item.isFav ? colors.gold : colors.textMuted}
-              />
+              {item.coverPath ? (
+                <Image
+                  source={{ uri: getRawUrl(serverUrl, token, item.coverPath) }}
+                  style={styles.thumb}
+                  resizeMode="cover"
+                />
+              ) : (
+                <Ionicons
+                  name={item.isFav ? 'heart' : 'albums-outline'}
+                  size={32}
+                  color={item.isFav ? colors.gold : colors.textMuted}
+                />
+              )}
             </View>
             <Text style={styles.cardTitle} numberOfLines={1}>
               {item.name}

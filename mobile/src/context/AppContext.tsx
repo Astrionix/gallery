@@ -463,6 +463,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     (async () => {
       try {
+        if (usage.total > 0 && usage.used + (nextJob.size || 0) > usage.total) {
+          setUploadQueue((prev) =>
+            persistQueue(
+              prev.map((j) =>
+                j.id === nextJob.id
+                  ? {
+                      ...j,
+                      status: 'failed',
+                      error: 'Storage full (20 GB limit reached)',
+                    }
+                  : j
+              )
+            )
+          );
+          return;
+        }
+
         const networkOk = await isAllowedNetwork(wifiOnly);
         if (!networkOk) {
           setUploadQueue((prev) =>

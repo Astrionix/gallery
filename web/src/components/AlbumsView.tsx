@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ArrowLeft, Heart, Layers, Plus, Trash2 } from 'lucide-react';
 import type { FileResource } from '../types';
 import { useApp } from '../lib/store';
+import { getRawUrl } from '../lib/api';
 import { MediaThumb } from './MediaThumb';
 import { Lightbox } from './Lightbox';
 
@@ -19,13 +20,55 @@ function pathToResource(path: string): FileResource {
   };
 }
 
+interface CoverProps {
+  paths: string[];
+  baseUrl: string;
+  token: string;
+  fallbackIcon: React.ReactNode;
+}
+
+const AlbumCover: React.FC<CoverProps> = ({ paths, baseUrl, token, fallbackIcon }) => {
+  const preview = paths.slice(0, 4);
+  if (preview.length === 0) {
+    return (
+      <div className="flex aspect-square w-full items-center justify-center bg-[#162036]/70">
+        {fallbackIcon}
+      </div>
+    );
+  }
+  if (preview.length < 4) {
+    return (
+      <div className="aspect-square w-full overflow-hidden bg-[#162036]">
+        <img
+          src={getRawUrl(baseUrl, token, preview[0])}
+          alt=""
+          loading="lazy"
+          className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="grid aspect-square w-full grid-cols-2 grid-rows-2 gap-0.5 overflow-hidden bg-[#0B1120]">
+      {preview.map((p) => (
+        <img
+          key={p}
+          src={getRawUrl(baseUrl, token, p)}
+          alt=""
+          loading="lazy"
+          className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
+        />
+      ))}
+    </div>
+  );
+};
+
 export const AlbumsView: React.FC = () => {
   const {
     config,
     session,
     favorites,
     albums,
-    pbReady,
     createAlbum,
     deleteAlbum,
     isFavorite,
@@ -59,19 +102,19 @@ export const AlbumsView: React.FC = () => {
   if (selectedId) {
     const title = selectedId === 'favorites' ? 'Favorites' : activeAlbum?.name || 'Album';
     return (
-      <div className="space-y-5 animate-fade-in">
+      <div className="space-y-5 animate-fade-in px-1">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setSelectedId(null)}
-              className="rounded-xl bg-[#0F172A] border border-slate-800 p-2 text-slate-300 hover:text-amber-400"
+              className="classic-transition rounded-full bg-[#0F172A] border border-slate-800 p-2 text-slate-300 hover:text-amber-400"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
             <div>
               <h1 className="text-xl font-semibold text-slate-100">{title}</h1>
-              <p className="text-xs text-slate-400">{activeItems.length} virtual items</p>
+              <p className="text-xs text-slate-400">{activeItems.length} items</p>
             </div>
           </div>
 
@@ -79,12 +122,10 @@ export const AlbumsView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                if (confirm(`Delete album "${activeAlbum.name}"? Files will NOT be deleted.`)) {
-                  deleteAlbum(activeAlbum.id);
-                  setSelectedId(null);
-                }
+                deleteAlbum(activeAlbum.id);
+                setSelectedId(null);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+              className="classic-transition inline-flex items-center gap-1.5 rounded-full bg-rose-500/10 border border-rose-500/30 px-3.5 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Delete Album
@@ -94,10 +135,10 @@ export const AlbumsView: React.FC = () => {
 
         {activeItems.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0F172A]/40 py-20 text-center text-xs text-slate-500">
-            No items here yet. Open any photo in the Lightbox to add it here.
+            No items here yet. Select photos in the Photos tab to add them here.
           </div>
         ) : (
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2">
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1">
             {activeItems.map((item, idx) => (
               <div key={item.path} className="relative group">
                 <MediaThumb
@@ -105,19 +146,19 @@ export const AlbumsView: React.FC = () => {
                   baseUrl={config.baseUrl}
                   token={token}
                   favorite={isFavorite(item.path)}
+                  onToggleFavorite={() => toggleFavorite(item.path)}
                   onClick={() => setLightboxIndex(idx)}
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (selectedId === 'favorites') toggleFavorite(item.path);
-                    else if (activeAlbum) removeFromAlbum(activeAlbum.id, item.path);
-                  }}
-                  className="absolute left-1.5 top-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] text-slate-200 opacity-0 group-hover:opacity-100 transition-opacity hover:text-rose-400"
-                  title="Remove from collection"
-                >
-                  Remove
-                </button>
+                {activeAlbum && (
+                  <button
+                    type="button"
+                    onClick={() => removeFromAlbum(activeAlbum.id, item.path)}
+                    className="classic-transition absolute right-1.5 top-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] text-slate-200 opacity-0 group-hover:opacity-100 hover:text-rose-400"
+                    title="Remove from album"
+                  >
+                    Remove
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -141,16 +182,11 @@ export const AlbumsView: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6 animate-fade-in px-1">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-100">Albums</h1>
-          <p className="text-xs text-slate-400">
-            Virtual collections — zero file duplication on your 2 TB drive ·{' '}
-            <span className={pbReady ? 'text-emerald-400' : 'text-amber-400'}>
-              {pbReady ? 'PocketBase synced' : 'Local fallback'}
-            </span>
-          </p>
+          <p className="text-xs text-slate-400">Collections without duplicating your files</p>
         </div>
 
         <form onSubmit={handleCreate} className="flex items-center gap-2">
@@ -158,12 +194,12 @@ export const AlbumsView: React.FC = () => {
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder="New album name..."
-            className="rounded-xl bg-[#0F172A] border border-slate-800 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-500 focus:outline-none"
+            placeholder="New album..."
+            className="rounded-full bg-[#0F172A] border border-slate-800 px-4 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-500 focus:outline-none"
           />
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 transition-colors"
+            className="classic-transition inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400"
           >
             <Plus className="h-3.5 w-3.5" />
             Create
@@ -171,36 +207,50 @@ export const AlbumsView: React.FC = () => {
         </form>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-        {/* Favorites Card */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+        {/* Favorites Card with real photo collage */}
         <button
           type="button"
           onClick={() => setSelectedId('favorites')}
-          className="group flex flex-col overflow-hidden rounded-2xl bg-[#0F172A] border border-slate-800 hover:border-amber-500/50 transition-colors text-left"
+          className="group text-left focus:outline-none"
         >
-          <div className="flex aspect-[4/3] w-full items-center justify-center bg-amber-500/10 text-amber-400">
-            <Heart className="h-10 w-10 fill-amber-400/30 transition-transform group-hover:scale-110" />
+          <div className="overflow-hidden rounded-2xl ring-1 ring-inset ring-white/[0.06] group-hover:ring-amber-400/50 classic-transition">
+            <AlbumCover
+              paths={favorites}
+              baseUrl={config.baseUrl}
+              token={token}
+              fallbackIcon={
+                <Heart className="h-10 w-10 text-amber-400 fill-amber-400/25 transition-transform duration-300 group-hover:scale-110" />
+              }
+            />
           </div>
-          <div className="p-3.5">
-            <div className="text-sm font-semibold text-slate-100">Favorites</div>
-            <div className="text-xs text-slate-400">{favorites.length} items</div>
+          <div className="mt-2.5 px-0.5">
+            <div className="text-sm font-medium text-slate-100">Favorites</div>
+            <div className="text-xs text-slate-500">{favorites.length} items</div>
           </div>
         </button>
 
-        {/* User Albums */}
+        {/* User Albums with real photo collage */}
         {albums.map((alb) => (
           <button
             key={alb.id}
             type="button"
             onClick={() => setSelectedId(alb.id)}
-            className="group flex flex-col overflow-hidden rounded-2xl bg-[#0F172A] border border-slate-800 hover:border-amber-500/50 transition-colors text-left"
+            className="group text-left focus:outline-none"
           >
-            <div className="flex aspect-[4/3] w-full items-center justify-center bg-slate-800/50 text-slate-400">
-              <Layers className="h-9 w-9 transition-transform group-hover:scale-110 group-hover:text-amber-400" />
+            <div className="overflow-hidden rounded-2xl ring-1 ring-inset ring-white/[0.06] group-hover:ring-amber-400/50 classic-transition">
+              <AlbumCover
+                paths={alb.paths}
+                baseUrl={config.baseUrl}
+                token={token}
+                fallbackIcon={
+                  <Layers className="h-9 w-9 text-slate-500 transition-transform duration-300 group-hover:scale-110 group-hover:text-amber-400" />
+                }
+              />
             </div>
-            <div className="p-3.5">
-              <div className="truncate text-sm font-semibold text-slate-100">{alb.name}</div>
-              <div className="text-xs text-slate-400">{alb.paths.length} items</div>
+            <div className="mt-2.5 px-0.5">
+              <div className="truncate text-sm font-medium text-slate-100">{alb.name}</div>
+              <div className="text-xs text-slate-500">{alb.paths.length} items</div>
             </div>
           </button>
         ))}

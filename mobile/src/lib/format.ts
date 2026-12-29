@@ -13,8 +13,9 @@ export const IMAGE_EXTENSIONS = new Set([
 export const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm']);
 export const MEDIA_EXTENSIONS = new Set([...IMAGE_EXTENSIONS, ...VIDEO_EXTENSIONS]);
 
+/** 20 GB default per-user quota (1 TB / 50 users) in bytes */
 export const DEFAULT_QUOTA_BYTES = Number(
-  process.env.EXPO_PUBLIC_STORAGE_QUOTA_BYTES || 2 * 1024 ** 4
+  process.env.EXPO_PUBLIC_STORAGE_QUOTA_BYTES || 20 * 1024 ** 3
 );
 
 export function normalizeBaseUrl(input: string): string {

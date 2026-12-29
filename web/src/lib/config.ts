@@ -14,9 +14,9 @@ export const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm']);
 
 export const MEDIA_EXTENSIONS = new Set([...IMAGE_EXTENSIONS, ...VIDEO_EXTENSIONS]);
 
-/** 2 TB default target in bytes */
+/** 20 GB default per-user quota (1 TB / 50 users) in bytes */
 export const DEFAULT_QUOTA_BYTES = Number(
-  import.meta.env.VITE_STORAGE_QUOTA_BYTES || 2 * 1024 ** 4
+  import.meta.env.VITE_STORAGE_QUOTA_BYTES || 20 * 1024 ** 3
 );
 
 export const STORAGE_KEYS = {

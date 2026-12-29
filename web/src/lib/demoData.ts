@@ -193,8 +193,8 @@ export function renameDemoResource(path: string, newName: string): void {
 }
 
 export function getDemoUsage(): { used: number; total: number } {
-  const used = demoFiles.reduce((sum, f) => sum + f.size, 0) + 184 * 1024 ** 3;
-  return { used, total: 2 * 1024 ** 4 };
+  const used = demoFiles.reduce((sum, f) => sum + f.size, 0) + Math.round(2.4 * 1024 ** 3);
+  return { used, total: 20 * 1024 ** 3 };
 }
 
 export function addDemoUploadedFile(file: File, dirPath = '/CameraBackup/2026/12'): FileResource {

@@ -251,8 +251,9 @@ export const Lightbox: React.FC<LightboxProps> = ({
               key={item.path}
               src={rawUrl}
               alt={item.name}
+              onDoubleClick={() => setZoom((z) => (z > 1 ? 1 : 2))}
               style={{ transform: `scale(${zoom})` }}
-              className="max-h-full max-w-full object-contain transition-transform duration-150 select-none"
+              className="max-h-full max-w-full object-contain transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] select-none cursor-zoom-in"
             />
           )}
 
@@ -339,6 +340,35 @@ export const Lightbox: React.FC<LightboxProps> = ({
           </aside>
         )}
       </div>
+
+      {/* Bottom Thumbnail Filmstrip */}
+      {items.length > 1 && (
+        <div className="flex items-center justify-center gap-1.5 overflow-x-auto border-t border-slate-800/70 bg-[#0B1120]/95 px-4 py-2.5">
+          {items.slice(Math.max(0, index - 8), Math.min(items.length, index + 9)).map((thumb) => {
+            const thumbIdx = items.findIndex((i) => i.path === thumb.path);
+            const active = thumbIdx === index;
+            return (
+              <button
+                key={`strip-${thumb.path}`}
+                type="button"
+                onClick={() => onIndexChange(thumbIdx)}
+                className={`classic-transition h-11 w-11 shrink-0 overflow-hidden rounded-md ${
+                  active
+                    ? 'ring-2 ring-amber-400 scale-105 opacity-100'
+                    : 'opacity-45 hover:opacity-90'
+                }`}
+              >
+                <img
+                  src={getRawUrl(config.baseUrl, token, thumb.path)}
+                  alt=""
+                  loading="lazy"
+                  className="h-full w-full object-cover"
+                />
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };
